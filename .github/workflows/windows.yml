@@ -1,0 +1,41 @@
+name: Instalador de Windows
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: cargo test
+        working-directory: src-tauri
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Raphael OS v__VERSION__
+          releaseBody: |
+            **Windows:** descarga el archivo que termina en `-setup.exe` y ábrelo.
+            **iPhone (Gratis, app nativa):** abre https://dixgithub.github.io/Raphael-OS/ en Safari → botón Compartir → **Agregar a inicio**.
+          releaseDraft: false
+          prerelease: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RaphaelOS-windows
+          path: src-tauri/target/release/bundle/nsis/*.exe
