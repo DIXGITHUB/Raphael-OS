@@ -1,81 +1,114 @@
-import { diffDays, today, weekStart } from './dates'
-import { habitDone } from './logic'
-import type { Habit, HabitLog, LuciusAccessory, LuciusRoom, LuciusState, LuciusTone } from './types'
+import type { Habit, HabitLog, LuciusAccessory, LuciusHouseTheme, LuciusRoom, LuciusState, LuciusTone } from './types'
+import { addDays, diffDays, today, weekStart } from './dates'
+import { habitDone, habitScheduled, isWeeklyHabit } from './logic'
 
 export interface RoomMeta {
   id: LuciusRoom
   name: string
-  emoji: string
   color: string
-  bg: string
-  levels: [string, string, string, string, string]
+  accent: string
+  desc: string
 }
 
 export const PULITAS_ROOMS: RoomMeta[] = [
-  {
-    id: 'gimnasio', name: 'Gimnasio', emoji: '💪', color: '#f59e0b', bg: '#fef3c7',
-    levels: ['Colchoneta básica', 'Mancuernas y barra', 'Rack de potencia', 'Muro de trofeos', 'Gimnasio dorado'],
-  },
-  {
-    id: 'pieza', name: 'Pieza', emoji: '🛏️', color: '#4f46e5', bg: '#e0e7ff',
-    levels: ['Camita simple', 'Almohadas suaves', 'Alfombra y velador', 'Cuadros y guirnalda', 'Pieza soñada'],
-  },
-  {
-    id: 'cocina', name: 'Cocina y Huerto', emoji: '🐟', color: '#2563eb', bg: '#dbeafe',
-    levels: ['Jarro de agua', 'Maceta con brotes', 'Huerto de pececitos', 'Cocina equipada', 'Huerto mágico'],
-  },
-  {
-    id: 'jardin', name: 'Jardín Zen', emoji: '🌿', color: '#7c3aed', bg: '#ede9fe',
-    levels: ['Piedra tranquila', 'Plantitas y luz', 'Fuente de agua', 'Árbol florecido', 'Santuario zen'],
-  },
-  {
-    id: 'biblioteca', name: 'Biblioteca', emoji: '📚', color: '#059669', bg: '#d1fae5',
-    levels: ['Primer libro', 'Repisa de madera', 'Lámpara cálida', 'Sillón de lectura', 'Gran biblioteca'],
-  },
-  {
-    id: 'estudio', name: 'Estudio', emoji: '💻', color: '#ea580c', bg: '#ffedd5',
-    levels: ['Escritorio base', 'Cuaderno y tablero', 'Setup ordenado', 'Pizarra de ideas', 'Cuartel maestro'],
-  },
+  { id: 'gimnasio', name: 'Gimnasio', color: '#fef2f2', accent: '#dc2626', desc: 'Entrenamiento y energía' },
+  { id: 'pieza', name: 'Pieza', color: '#f8fafc', accent: '#475569', desc: 'Orden y cuidado diario' },
+  { id: 'cocina', name: 'Cocina', color: '#f0fdf4', accent: '#16a34a', desc: 'Hidratación y salud' },
+  { id: 'jardin', name: 'Jardín', color: '#ecfdf5', accent: '#059669', desc: 'Calma, aire y enfoque' },
+  { id: 'biblioteca', name: 'Biblioteca', color: '#fffbeb', accent: '#d97706', desc: 'Lectura y libros' },
+  { id: 'estudio', name: 'Estudio', color: '#eff6ff', accent: '#2563eb', desc: 'Proyectos y concentración' },
 ]
 
-export const ROOM_MAP = Object.fromEntries(PULITAS_ROOMS.map((r) => [r.id, r])) as Record<LuciusRoom, RoomMeta>
+export type ShopCategory = 'head' | 'face'
 
 export interface AccessoryMeta {
   id: LuciusAccessory
   name: string
-  emoji: string
+  category: ShopCategory
   cost: number
   desc: string
 }
 
 export const PULITAS_ACCESSORIES: AccessoryMeta[] = [
-  { id: 'none', name: 'Natural', emoji: '🐱', cost: 0, desc: 'Lucius al natural, como en sus fotos' },
-  { id: 'mago', name: 'Sombrero de Mago', emoji: '🎩', cost: 8, desc: 'Inspirado en su foto mágica con sombrero de copa' },
-  { id: 'lentes', name: 'Lentes de Lectura', emoji: '👓', cost: 5, desc: 'Para leer y anotar ideas de psicología' },
-  { id: 'banda', name: 'Banda Deportiva', emoji: '💪', cost: 6, desc: 'Modo entrenamiento potente' },
-  { id: 'bufanda', name: 'Bufanda Canela', emoji: '🧣', cost: 7, desc: 'Abrigo calentito para las noches' },
-  { id: 'corona', name: 'Corona de Flores', emoji: '🌸', cost: 10, desc: 'Flores de colores para días épicos' },
+  { id: 'mago', name: 'Sombrero Mago', category: 'head', cost: 12, desc: 'Sombrero de copa clásico con cinta dorada' },
+  { id: 'gorra', name: 'Gorra Urbana', category: 'head', cost: 10, desc: 'Visera deportiva para el día a día' },
+  { id: 'boina', name: 'Boina Artista', category: 'head', cost: 14, desc: 'Estilo cálido de estudio creativo' },
+  { id: 'audifonos', name: 'Audífonos Pro', category: 'head', cost: 22, desc: 'Modo concentración profunda' },
+  { id: 'corona', name: 'Corona Dorada', category: 'head', cost: 35, desc: 'Para rachas largas y disciplina real' },
+  { id: 'estrellas', name: 'Aura Estelar', category: 'head', cost: 28, desc: 'Destellos flotantes alrededor de Lucius' },
+  { id: 'lentes', name: 'Lentes de Lectura', category: 'face', cost: 8, desc: 'Marco redondo para sesiones de lectura' },
+  { id: 'lentes_sol', name: 'Lentes de Sol', category: 'face', cost: 16, desc: 'Actitud tranquila en días intensos' },
+  { id: 'banda', name: 'Banda Gym', category: 'face', cost: 10, desc: 'Lista para los días de entrenamiento' },
+  { id: 'bufanda', name: 'Bufanda Tejida', category: 'face', cost: 12, desc: 'Abrigada y suave para tardes largas' },
+  { id: 'humita', name: 'Humita Elegante', category: 'face', cost: 18, desc: 'Toque formal para Lucius' },
+  { id: 'capa', name: 'Capa de Héroe', category: 'face', cost: 30, desc: 'Solo para días de máximo cumplimiento' },
 ]
 
-export const SNACK_COST = 2
+export interface HouseThemeMeta {
+  id: LuciusHouseTheme
+  name: string
+  cost: number
+  desc: string
+  frame: string
+  wall: string
+  roof: string
+  accent: string
+}
 
-export function mergeLuciusState(raw?: Partial<LuciusState> | null): LuciusState {
+export const HOUSE_THEMES: HouseThemeMeta[] = [
+  { id: 'clasica', name: 'Casa Clásica', cost: 0, desc: 'Madera cálida y tonos crema', frame: '#78350f', wall: '#fffaf3', roof: '#9a3412', accent: '#d97706' },
+  { id: 'nordica', name: 'Cabaña Nórdica', cost: 20, desc: 'Pino claro, luz suave y minimalismo', frame: '#475569', wall: '#f8fafc', roof: '#334155', accent: '#0ea5e9' },
+  { id: 'japon', name: 'Jardín Japonés', cost: 26, desc: 'Cedro oscuro, papel shoji y calma', frame: '#57534e', wall: '#fafaf9', roof: '#7f1d1d', accent: '#059669' },
+  { id: 'loft', name: 'Loft Moderno', cost: 32, desc: 'Acero oscuro, vidrio y luz cálida', frame: '#1e293b', wall: '#f1f5f9', roof: '#0f172a', accent: '#6366f1' },
+]
+
+export interface SnackMeta {
+  id: string
+  name: string
+  cost: number
+  desc: string
+}
+
+export const SNACKS: SnackMeta[] = [
+  { id: 'salmon', name: 'Salmón Fresco', cost: 2, desc: 'El snack favorito de Lucius' },
+  { id: 'atun', name: 'Bocado de Atún', cost: 4, desc: 'Premio especial por tu constancia' },
+  { id: 'banquete', name: 'Festín Gourmet', cost: 6, desc: 'Cena completa para un gran día' },
+]
+
+export function defaultLuciusState(now = today()): LuciusState {
   return {
-    tone: raw?.tone ?? 'chileno',
-    accessory: raw?.accessory ?? 'none',
-    unlocked: Array.from(new Set<LuciusAccessory>(['none', ...(raw?.unlocked ?? [])])),
-    spentCarrots: Number(raw?.spentCarrots) || 0,
-    snacksGiven: Number(raw?.snacksGiven) || 0,
-    hardDays: Array.isArray(raw?.hardDays) ? raw.hardDays : [],
-    muted: Boolean(raw?.muted),
-    roomNames: raw?.roomNames ?? {},
-    dedications: Array.isArray(raw?.dedications) ? raw.dedications : [],
-    challengeStart: raw?.challengeStart || today(),
+    tone: 'chileno',
+    accessory: 'none',
+    unlocked: ['none'],
+    houseTheme: 'clasica',
+    unlockedThemes: ['clasica'],
+    spentCarrots: 0,
+    snacksGiven: 0,
+    hardDays: [],
+    muted: false,
+    roomNames: {},
+    dedications: [],
+    challengeStart: now,
   }
 }
 
-export function roomLabel(id: LuciusRoom, state: LuciusState): string {
-  return state.roomNames[id]?.trim() || ROOM_MAP[id]?.name || 'Estudio'
+export function mergeLuciusState(raw?: Partial<LuciusState> | null): LuciusState {
+  const base = defaultLuciusState()
+  if (!raw) return base
+  return {
+    ...base,
+    ...raw,
+    unlocked: Array.from(new Set(['none', ...(raw.unlocked ?? [])])) as LuciusAccessory[],
+    unlockedThemes: Array.from(new Set(['clasica', ...(raw.unlockedThemes ?? [])])) as LuciusHouseTheme[],
+    houseTheme: raw.houseTheme ?? 'clasica',
+    hardDays: raw.hardDays ?? [],
+    roomNames: raw.roomNames ?? {},
+    dedications: [],
+  }
+}
+
+export function roomLabel(room: LuciusRoom, state: LuciusState): string {
+  return state.roomNames[room]?.trim() || PULITAS_ROOMS.find((r) => r.id === room)?.name || room
 }
 
 export function earnedCarrots(habits: Habit[], logs: HabitLog[]): number {
@@ -84,133 +117,131 @@ export function earnedCarrots(habits: Habit[], logs: HabitLog[]): number {
   for (const l of logs) {
     const h = byId.get(l.habit_id)
     if (!h) continue
-    if (habitDone(h, l.amount)) total += h.special ? 3 : 1
+    if (habitDone(h, l.amount)) total += h.special || isWeeklyHabit(h) ? 3 : 1
   }
   return total
 }
 
-export function availableCarrots(habits: Habit[], logs: HabitLog[], state: LuciusState): number {
-  return Math.max(0, earnedCarrots(habits, logs) - state.spentCarrots)
-}
-
-export function roomChecks(roomId: LuciusRoom, habits: Habit[], logs: HabitLog[]): number {
-  const ids = new Set(habits.filter((h) => (h.room ?? 'estudio') === roomId).map((h) => h.id))
+export function roomLevel(room: LuciusRoom, habits: Habit[], logs: HabitLog[]): { level: number; completions: number; nextAt: number } {
+  const ids = new Set(habits.filter((h) => (h.room ?? 'estudio') === room && !h.archived).map((h) => h.id))
   const byId = new Map(habits.map((h) => [h.id, h]))
-  let n = 0
+  let completions = 0
   for (const l of logs) {
     if (!ids.has(l.habit_id)) continue
     const h = byId.get(l.habit_id)
-    if (h && habitDone(h, l.amount)) n += h.special ? 2 : 1
+    if (h && habitDone(h, l.amount)) completions += h.special || isWeeklyHabit(h) ? 2 : 1
   }
-  return n
+  const thresholds = [0, 3, 10, 22, 40, 66]
+  let level = 0
+  for (let i = 1; i < thresholds.length; i++) {
+    if (completions >= thresholds[i]) level = i
+  }
+  const nextAt = thresholds[Math.min(level + 1, thresholds.length - 1)]
+  return { level, completions, nextAt }
 }
 
-export function roomLevel(roomId: LuciusRoom, habits: Habit[], logs: HabitLog[]): { level: 1 | 2 | 3 | 4 | 5; checks: number; nextAt: number | null } {
-  const checks = roomChecks(roomId, habits, logs)
-  if (checks >= 35) return { level: 5, checks, nextAt: null }
-  if (checks >= 18) return { level: 4, checks, nextAt: 35 }
-  if (checks >= 8) return { level: 3, checks, nextAt: 18 }
-  if (checks >= 3) return { level: 2, checks, nextAt: 8 }
-  return { level: 1, checks, nextAt: 3 }
-}
-
-export function challengeProgress(state: LuciusState, todayYmd: string): { day: number; pct: number; stage: string; emoji: string } {
-  const raw = diffDays(todayYmd, state.challengeStart) + 1
-  const day = Math.max(1, Math.min(66, raw))
+export function challengeProgress(startDate: string, now = today()): { day: number; pct: number; stage: string } {
+  const diff = Math.max(0, diffDays(startDate, now))
+  const day = Math.min(66, diff + 1)
   const pct = Math.round((day / 66) * 100)
-  if (day <= 14) return { day, pct, stage: 'Semilla', emoji: '🌱' }
-  if (day <= 33) return { day, pct, stage: 'Raíz', emoji: '🌿' }
-  if (day <= 55) return { day, pct, stage: 'Hábito', emoji: '🌳' }
-  return { day, pct, stage: 'Consolidado', emoji: '👑' }
+  const stage = day <= 14 ? 'Semilla' : day <= 35 ? 'Raíz' : day <= 55 ? 'Hábito' : 'Consolidado'
+  return { day, pct, stage }
 }
 
-export function hardDayUsedThisWeek(state: LuciusState, todayYmd: string): string | null {
-  const ws = weekStart(todayYmd)
-  return state.hardDays.find((d) => d >= ws && d <= todayYmd) ?? null
+export function hardDayUsedThisWeek(state: LuciusState, date = today()): boolean {
+  const ws = weekStart(date)
+  const we = addDays(ws, 6)
+  return state.hardDays.some((d) => d >= ws && d <= we)
+}
+
+export function isHardDay(state: LuciusState, date = today()): boolean {
+  return state.hardDays.includes(date)
 }
 
 export type SkyPhase = 'dawn' | 'day' | 'sunset' | 'night'
-export function skyPhase(hour: number): SkyPhase {
+export function skyPhase(hour = new Date().getHours()): SkyPhase {
   if (hour >= 6 && hour < 9) return 'dawn'
   if (hour >= 9 && hour < 18) return 'day'
   if (hour >= 18 && hour < 21) return 'sunset'
   return 'night'
 }
 
-export type BunnyMood = 'idle' | 'happy' | 'sad' | 'sleeping' | 'eating' | 'petting'
+export type BunnyMood = 'idle' | 'happy' | 'sleeping' | 'eating' | 'petting'
 
-export function pickDialogue(
-  tone: LuciusTone,
-  kind: 'greeting' | 'done' | 'special' | 'all_done' | 'pet' | 'eat' | 'room' | 'sad' | 'hard_day',
-  extra?: string,
-): string {
-  const hour = new Date().getHours()
-  const greetByTone: Record<LuciusTone, string[]> = {
-    chileno: hour < 12
-      ? ['¡Wena! Ya estiré las orejas, ¿con cuál partimos hoy?', '¡Buenos días! A darle con todo este 2027 🐱']
-      : hour < 20
-        ? ['¿Cómo va el día? Yo aquí cuidando la casita.', '¡Hola! Un hábito más y esta casa sube de nivel.']
-        : ['Buena noche, ¿cerramos los últimos hábitos antes de dormir?', 'Ya está oscureciendo… hagamos un último empujón suave.'],
-    tierno: hour < 12
-      ? ['¡Buenos días! Qué lindo verte, ¿con qué hábito partimos?', 'Ya desperté con las orejas listas para acompañarte 💛']
-      : hour < 20
-        ? ['¡Hola! Aquí te espero cuidando nuestra casita.', 'Cada pasito que das hoy me hace muy feliz.']
-        : ['Buenas noches… si te falta poquito, te acompaño a cerrarlo.', 'Qué tranquilidad de noche. Descansa bien cuando termines 🌙'],
-    motivador: hour < 12
-      ? ['¡Arriba! Hoy se construye tu mejor versión.', 'Día nuevo, energía nueva. Vamos por esos hábitos.']
-      : hour < 20
-        ? ['Sigue firme: la constancia gana siempre.', 'Cada marca suma a tus 66 días. ¡Dale!']
-        : ['Cierra el día fuerte. No dejes para mañana lo que toma 5 minutos.', 'Última recta del día, ¡tú puedes!'],
+export function luciusDialogue(opts: {
+  tone: LuciusTone
+  doneCount: number
+  totalCount: number
+  streak: number
+  hour?: number
+  hardDay?: boolean
+  justCompleted?: string | null
+  justPetted?: boolean
+  justAte?: boolean
+}): string {
+  const { tone, doneCount, totalCount, streak, hour = new Date().getHours(), hardDay, justCompleted, justPetted, justAte } = opts
+  if (justAte) {
+    return tone === 'chileno' ? '¡Miau, qué rico! Con esto quedé con toda la energía.' : tone === 'motivador' ? 'Recargado al 100%. Vamos por el siguiente objetivo.' : '¡Prrr, qué rico estuvo eso!'
   }
-
-  const map: Record<Exclude<typeof kind, 'greeting'>, Record<LuciusTone, string[]>> = {
-    done: {
-      chileno: ['¡Esooo! Saltito alegre por ese hábito ✨', '¡Buena! Así se arma la casa paso a paso.', '¡Crack! +1 pececito dorada pa’ la colección 🐟'],
-      tierno: ['¡Bravo! Me encantó verte cumplir eso 💛', '¡Yay! Mira cómo brilla la casita cuando avanzas.', '¡Súper bien! Estoy muy orgulloso de ti 🐱'],
-      motivador: ['¡Hecho! Uno menos, seguimos sumando.', 'Disciplina pura. +1 pececito ganada 🐟', '¡Excelente! Tu casa y tu racha suben de nivel.'],
-    },
-    special: {
-      chileno: ['¡PUM! Entrenamiento listo 💪 ¡+3 pececitos doradas y el gimnasio ardiendo!', '¡Máquina total! Ese hábito estrella vale oro 🔥'],
-      tierno: ['¡Qué tremendo entrenamiento! 💪 Te ganaste 3 pececitos doradas ✨', '¡Waaau! El gimnasio de la casita está brillando de orgullo 💛'],
-      motivador: ['¡POTENTE! 💪 Hábito estrella cumplido: +3 pececitos y gimnasio arriba.', '¡Así se entrena! 3× por semana te vuelve imparable 🔥'],
-    },
-    all_done: {
-      chileno: ['¡DÍA COMPLETO! 🎉 Te pasaste, hoy la rompiste toda.', '¡100% listo! Mereces descanso de campeón 🏆'],
-      tierno: ['¡Completaste todos tus hábitos de hoy! 🎉 Qué alegría más grande 💛', '¡Lo lograste todo hoy! La casita está de fiesta ✨'],
-      motivador: ['¡100% CUMPLIDO! 🏆 Día perfecto hacia los 66 días.', 'Impecable. Todos los hábitos del día adentro 🔥'],
-    },
-    pet: {
-      chileno: ['Jeje, ahí justo detrás de las orejas… 💛', '¡Más cariño! Te quiero harto, gracias por acordarte de mí 🐱', '¡Binky instantáneo! Me haces muy feliz ✨'],
-      tierno: ['Mmm qué rico cariñito… siempre estoy contigo 💛', 'Cierro los ojitos de pura felicidad 🐱✨', 'Gracias por quererme tanto. Vamos juntos en esto.'],
-      motivador: ['¡Recarga de energía lista! Ahora a darle con todo ⚡', 'Un cariño rápido y seguimos construyendo 🐱💪'],
-    },
-    eat: {
-      chileno: ['¡Ñam ñam! Qué rica esa pececito dorada 🐟✨', '¡Manjar de reyes! Quedé con las mejillas llenas 🐱'],
-      tierno: ['¡Mmm qué rica pececito! Gracias por cuidarme 🐟💛', '¡Ñam ñam! La mejor merienda del mundo ✨'],
-      motivador: ['¡Combustible cargado! 🐟 Listo para seguir avanzando.', '¡Zanahoria adentro, energía al 100%! ⚡'],
-    },
-    room: {
-      chileno: [`¡Mira ${extra || 'este cuarto'}! Cada vez queda más bacán.`, `Salté a ${extra || 'este cuarto'} para ver cómo va creciendo ✨`],
-      tierno: [`Me encanta pasar tiempo en ${extra || 'este cuarto'} 💛`, `¡Mira cuánto ha crecido ${extra || 'este cuarto'} contigo!`],
-      motivador: [`${extra || 'Este cuarto'} refleja tu constancia. ¡A subirlo de nivel!`, `Enfoque total en ${extra || 'este cuarto'}.`],
-    },
-    sad: {
-      chileno: ['Te extrañé un poquito hoy, pero cero atado: partamos con uno cortito 💛', 'Orejas abajo un rato… pero si marcas uno ahora salto al tiro 🐱'],
-      tierno: ['Te extrañé mucho, pero qué feliz me pone verte de vuelta 💛 Vamos paso a paso.', 'Sin culpa ni apuros: un hábito pequeño ya ilumina toda la casa.'],
-      motivador: ['Un día lento no borra tu camino. Haz uno solo ahora y retoma el ritmo.', 'Vuelve con el hábito más fácil hoy y reactiva la racha 💪'],
-    },
-    hard_day: {
-      chileno: ['Modo Día Difícil activado 🛡️ Hoy vale la versión mini, sin culpa.', 'Todos tenemos días pesados. Haz lo mínimo y cuidamos tu racha 💛'],
-      tierno: ['Escudo de empatía activo 🛡️ Hoy te cuidas y haces solo una versión chiquita 💛', 'Estoy contigo en los días difíciles. Tu racha está protegida.'],
-      motivador: ['Escudo semanal activo 🛡️ Mantén el hábito vivo en versión mini y mañana vuelves con todo.'],
-    },
+  if (justPetted) {
+    return tone === 'chileno' ? '¡Prrr! Buen cariño, ahora vamos a romperla hoy.' : tone === 'motivador' ? 'Energía arriba. Sigamos avanzando.' : '¡Prrr! Me encantan los cariñitos.'
   }
-
-  const pool = kind === 'greeting' ? greetByTone[tone] : map[kind][tone]
-  return pool[Math.floor(Math.random() * pool.length)]
+  if (justCompleted) {
+    return tone === 'chileno'
+      ? `¡Buena! "${justCompleted}" listo. Así se sube de nivel.`
+      : tone === 'motivador'
+        ? `"${justCompleted}" completado. Excelente constancia.`
+        : `¡Súper! "${justCompleted}" listo, ¡miau!`
+  }
+  if (hardDay) {
+    return tone === 'chileno'
+      ? 'Hoy es Día Difícil: cumple lo básico y cuidamos la racha.'
+      : tone === 'motivador'
+        ? 'Modo Día Difícil activo. Mantén el hábito vivo.'
+        : 'Hoy vamos con calma, con un pasito ya suma.'
+  }
+  if (totalCount === 0) {
+    return tone === 'chileno'
+      ? '¡Hola! Agrega tus primeros hábitos abajo para partir tu casa conmigo.'
+      : tone === 'motivador'
+        ? 'Crea tu primer hábito para comenzar el reto de 66 días.'
+        : '¡Miau! Crea tu primer hábito y empecemos a armar la casa.'
+  }
+  if (doneCount >= totalCount) {
+    return tone === 'chileno'
+      ? `¡Día completo! ${streak > 1 ? `Llevas ${streak} días seguidos.` : 'Tremendo día hoy.'}`
+      : tone === 'motivador'
+        ? `100% cumplido hoy.${streak > 1 ? ` Racha: ${streak} días.` : ''}`
+        : '¡Todo listo por hoy! Hora de relajarse juntos.'
+  }
+  if (hour >= 22 || hour < 6) {
+    return tone === 'chileno' ? 'Ya es tarde, cierra lo que falte y a dormir.' : tone === 'motivador' ? 'Cierra el día en orden y recarga para mañana.' : 'Hora de siesta nocturna. Mañana seguimos.'
+  }
+  if (doneCount === 0) {
+    return tone === 'chileno' ? '¡Partamos! Marca el primer hábito y agarramos vuelo.' : tone === 'motivador' ? 'El primer check activa el impulso del día.' : '¡Miau! ¿Con cuál hábito partimos hoy?'
+  }
+  const left = Math.max(0, totalCount - doneCount)
+  return tone === 'chileno'
+    ? `Vas ${doneCount} de ${totalCount}. Queda${left === 1 ? '' : 'n'} ${left} para cerrar el día.`
+    : tone === 'motivador'
+      ? `Progreso: ${doneCount}/${totalCount}. Mantén el ritmo.`
+      : `Llevas ${doneCount} de ${totalCount}, ¡vas genial!`
 }
 
-/** Sonidos suaves generados con Web Audio API (sin archivos externos). */
+export function dailyHabitSummary(habits: Habit[], logs: HabitLog[], date: string): { done: number; total: number; ratio: number } {
+  const daily = habits.filter((h) => !h.archived && !isWeeklyHabit(h) && habitScheduled(h, date))
+  const weekly = habits.filter((h) => !h.archived && isWeeklyHabit(h))
+  const logMap = new Map<string, number>()
+  for (const l of logs) if (l.date === date) logMap.set(l.habit_id, l.amount)
+  let done = 0
+  for (const h of daily) if (habitDone(h, logMap.get(h.id) ?? 0)) done++
+  let bonus = 0
+  for (const h of weekly) if (habitDone(h, logMap.get(h.id) ?? 0)) bonus++
+  const total = daily.length
+  const ratio = total > 0 ? Math.min(1, (done + bonus * 0.5) / total) : bonus > 0 ? 1 : 0
+  return { done: done + bonus, total: total + (bonus > 0 ? bonus : 0), ratio }
+}
+
 let audioCtx: AudioContext | null = null
 export function playCozySound(kind: 'pop' | 'binky' | 'special' | 'pet' | 'eat', muted: boolean) {
   if (muted) return
@@ -233,12 +264,12 @@ export function playCozySound(kind: 'pop' | 'binky' | 'special' | 'pet' | 'eat',
       osc.type = 'sine'
       osc.frequency.setValueAtTime(freq, now + delay)
       gain.gain.setValueAtTime(0.001, now + delay)
-      gain.gain.exponentialRampToValueAtTime(0.07, now + delay + 0.02)
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur)
+      gain.gain.exponentialRampToValueAtTime(0.08, now + delay + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur)
       osc.connect(gain)
       gain.connect(audioCtx.destination)
       osc.start(now + delay)
       osc.stop(now + delay + dur + 0.02)
     }
-  } catch { /* audio bloqueado por el navegador */ }
+  } catch { /* audio blocked */ }
 }

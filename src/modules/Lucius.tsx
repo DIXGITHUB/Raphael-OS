@@ -1,674 +1,556 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useStore } from '../lib/store'
-import type { Habit, LuciusAccessory, LuciusRoom, LuciusState, LuciusTone } from '../lib/types'
-import { addDays, DAYS_SHORT, fmtLong, today } from '../lib/dates'
+import type { Habit, LuciusAccessory, LuciusHouseTheme, LuciusRoom, LuciusState, LuciusTone } from '../lib/types'
+import { DAYS_SHORT, today } from '../lib/dates'
+import { habitDone, habitScheduled, habitStreaks, habitWeekCount, habitWeekDone, isWeeklyHabit } from '../lib/logic'
 import {
-  habitAmount, habitDone, habitGoal, habitRate, habitScheduled, habitStreaks, habitTrend,
-  habitWeekCount, habitWeekDone, isWeeklyHabit, type Trend,
-} from '../lib/logic'
-import { HABIT_COLORS, HABIT_EMOJIS } from '../lib/defaults'
-import {
-  availableCarrots, challengeProgress, earnedCarrots, hardDayUsedThisWeek, mergeLuciusState,
-  pickDialogue, playCozySound, PULITAS_ACCESSORIES, PULITAS_ROOMS, roomLabel, SNACK_COST, type BunnyMood,
+  challengeProgress, dailyHabitSummary, earnedCarrots, hardDayUsedThisWeek, HOUSE_THEMES,
+  isHardDay, luciusDialogue, mergeLuciusState, playCozySound, PULITAS_ACCESSORIES, PULITAS_ROOMS,
+  roomLabel, SNACKS, type BunnyMood,
 } from '../lib/lucius'
-import { LuciusCat, LuciusHouse, YearHeatmap } from '../components/LuciusArt'
-import { Bar, Confetti, Empty, Field, Head, Heatmap, Icon, IC, Modal, Pill, Ring, Seg, useConfirm } from '../ui'
+import { AccessoryPreview, LuciusCat, LuciusHouse, YearHeatmap } from '../components/LuciusArt'
+import { Bar, Empty, Field, Head, Icon, IC, Modal, Pill, Seg, useConfirm } from '../ui'
 
-const TREND: Record<Trend, { icon: string; text: string }> = {
-  up: { icon: '↗', text: 'Vas mejorando' }, down: { icon: '↘', text: 'Vas bajando' },
-  flat: { icon: '→', text: 'Te mantienes' }, new: { icon: '•', text: 'Recién empezando' },
-}
+const COLORS = ['#d97706', '#2563eb', '#16a34a', '#7c3aed', '#dc2626', '#0d9488', '#db2777']
+const EMOJIS = ['📖', '🏋️', '💧', '🛏️', '🪥', '✍️', '🏃', '🧘', '🎯', '🎸', '🧠']
 
-/** Suma (o resta) al registro del día. Para hábitos de sí/no, alterna entre hecho y no hecho. */
-export function useHabitLog() {
-  const { data, insert, update, remove } = useStore()
-  return (h: Habit, date: string, amount: number) => {
-    const log = data.ros_habit_logs.find((l) => l.habit_id === h.id && l.date === date)
-    const v = Math.max(0, amount)
-    if (log) return v === 0 ? remove('ros_habit_logs', log.id) : update('ros_habit_logs', log.id, { amount: v })
-    if (v > 0) return insert('ros_habit_logs', { habit_id: h.id, date, amount: v })
-  }
-}
-
-/** Tarjeta protagonista para hábitos especiales semanales (ej. Hacer ejercicio 3×/semana). */
-export function SpecialHabitCard({
-  h, date, onEdit, onComplete,
+export function HabitCard({
+  h,
+  date,
+  onEdit,
+  onDone,
 }: {
   h: Habit
   date: string
   onEdit?: (h: Habit) => void
-  onComplete?: (h: Habit) => void
+  onDone?: (h: Habit, nowDone: boolean) => void
 }) {
-  const { data } = useStore()
-  const log = useHabitLog()
-  const [burst, setBurst] = useState(0)
-  const target = h.weekly_target ?? 3
-  const weekCount = habitWeekCount(h, data.ros_habit_logs, date)
-  const weekComplete = habitWeekDone(h, data.ros_habit_logs, date)
-  const doneToday = habitDone(h, habitAmount(data.ros_habit_logs, h.id, date))
-  const streak = habitStreaks(h, data.ros_habit_logs, today()).current
-
-  const tap = () => {
-    const next = doneToday ? 0 : 1
-    if (!doneToday) {
-      setBurst((b) => b + 1)
-      onComplete?.(h)
-    }
-    void log(h, date, next)
+  const { data, insert, update, remove } = useStore()
+  const log = data.ros_habit_logs.find((l) => l.habit_id === h.id && l.date === date)
+  const amount = log?.amount ?? 0
+  const done = habitDone(h, amount)
+  const st = useMemo(() => habitStreaks(h, data.ros_habit_logs, date), [h, data.ros_habit_logs, date])
+  const setAmount = async (n: number) => {
+    const prev = done
+    if (n <= 0) { if (log) await remove('ros_habit_logs', log.id) }
+    else if (log) await update('ros_habit_logs', log.id, { amount: n })
+    else await insert('ros_habit_logs', { habit_id: h.id, date, amount: n })
+    const nowDone = habitDone(h, Math.max(0, n))
+    if (nowDone && !prev) onDone?.(h, true)
   }
 
   return (
-    <div className={`special-habit${weekComplete ? ' week-done' : ''}${doneToday ? ' today-done' : ''}`} data-testid="special-habit-card">
-      <div className="special-top">
-        <div className="row nw" style={{ gap: 10 }}>
-          <span className="special-ic" aria-hidden="true">{h.emoji}</span>
-          <div className="grow">
-            <div className="row" style={{ gap: 6 }}>
-              <span className="special-badge">⭐ HÁBITO ESTRELLA</span>
-              <span className="special-carrot">+3 🐟</span>
-            </div>
-            <h3 className="special-title">{h.name}</h3>
-            <div className="small muted">{h.subtitle || `${target} veces por semana`}</div>
-          </div>
-        </div>
-        {onEdit && <button type="button" className="btn ghost icon" onClick={() => onEdit(h)} aria-label={`Editar ${h.name}`}><Icon d={IC.edit} size={16} /></button>}
-      </div>
+    <div className={'hab-item' + (done ? ' done' : '')} data-testid="habit-card">
+      <button
+        type="button"
+        className={'check' + (done ? ' on' : '')}
+        style={{ ['--c' as string]: h.color }}
+        aria-label={done ? `Desmarcar ${h.name}` : `Marcar ${h.name}`}
+        aria-pressed={done}
+        onClick={() => void setAmount(done ? 0 : h.goal_amount)}
+      >
+        {done && <Icon d={IC.check} size={15} />}
+      </button>
 
-      <div className="special-progress">
-        <div className="special-dots" aria-label={`${weekCount} de ${target} esta semana`}>
-          {Array.from({ length: target }, (_, i) => (
-            <div key={i} className={`special-dot${i < weekCount ? ' on' : ''}`}>
-              {i < weekCount ? '🔥' : i + 1}
-            </div>
-          ))}
+      <div className="grow" style={{ minWidth: 0 }}>
+        <div className="row" style={{ gap: 6 }}>
+          <b className="cut">{h.name}</b>
+          {h.goal_type === 'count' && (
+            <span className="hab-meta">{amount}/{h.goal_amount} {h.unit}</span>
+          )}
         </div>
-        <div className="special-meta">
-          <b>{weekCount} de {target} esta semana</b>
-          <span className="small muted">
-            {weekComplete ? '¡Meta semanal cumplida! 🏆' : `Te ${target - weekCount === 1 ? 'falta 1 sesión' : `faltan ${target - weekCount} sesiones`}`}
-            {streak > 0 ? ` · 🔥 ${streak} ${streak === 1 ? 'semana' : 'semanas'} seguidas` : ''}
-          </span>
+        <div className="small muted cut">
+          {h.subtitle ? `${h.subtitle} · ` : ''}
+          {st.current > 0 ? `Racha ${st.current}d` : 'Sin racha'}
+          {h.time ? ` · ${h.time.slice(0, 5)}` : ''}
         </div>
       </div>
 
-      <div className="special-actions">
-        <button type="button" className={`btn special-btn${doneToday ? ' done' : ''}`} onClick={tap} data-testid="habit-tap">
-          {doneToday ? '✓ ¡Entrenamiento de hoy listo!' : `⚡ Marcar ${h.name} hoy`}
-          {burst > 0 && doneToday && <Confetti key={burst} color="#f59e0b" />}
+      {h.goal_type === 'count' && (
+        <div className="row nw" style={{ gap: 4 }}>
+          <button className="btn ghost sm" aria-label={`Restar ${h.name}`} onClick={() => void setAmount(Math.max(0, amount - 1))}>−</button>
+          <button className="btn soft sm" aria-label={`Sumar ${h.name}`} onClick={() => void setAmount(amount + 1)}>+1</button>
+        </div>
+      )}
+      {onEdit && (
+        <button className="btn ghost icon sm" onClick={() => onEdit(h)} aria-label="Editar hábito">
+          <Icon d={IC.edit} size={15} />
         </button>
-      </div>
+      )}
     </div>
   )
 }
 
-/** Tarjeta rápida de hábito diario (1 toque, sin fotos). */
-export function HabitCard({
-  h, date, onEdit, onComplete,
+function WeeklyHabitCard({
+  h,
+  date,
+  onEdit,
+  onDone,
 }: {
   h: Habit
   date: string
-  onEdit?: (h: Habit) => void
-  onComplete?: (h: Habit) => void
+  onEdit: (h: Habit) => void
+  onDone: (h: Habit, nowDone: boolean) => void
 }) {
-  const { data } = useStore()
-  const log = useHabitLog()
-  const [burst, setBurst] = useState(0)
-  const amount = habitAmount(data.ros_habit_logs, h.id, date)
-  const goal = habitGoal(h)
-  const done = habitDone(h, amount)
-  const streak = habitStreaks(h, data.ros_habit_logs, today()).current
-  const tap = () => {
-    const next = h.goal_type === 'count' ? (done ? 0 : amount + 1) : done ? 0 : 1
-    if (!done && next >= goal) {
-      setBurst((b) => b + 1)
-      onComplete?.(h)
+  const { data, insert, update, remove } = useStore()
+  const log = data.ros_habit_logs.find((l) => l.habit_id === h.id && l.date === date)
+  const doneToday = habitDone(h, log?.amount ?? 0)
+  const count = habitWeekCount(h, data.ros_habit_logs, date)
+  const target = h.weekly_target ?? 3
+  const weekComplete = habitWeekDone(h, data.ros_habit_logs, date)
+  const st = useMemo(() => habitStreaks(h, data.ros_habit_logs, date), [h, data.ros_habit_logs, date])
+
+  const toggleToday = async () => {
+    if (doneToday) {
+      if (log) await remove('ros_habit_logs', log.id)
+    } else {
+      if (log) await update('ros_habit_logs', log.id, { amount: 1 })
+      else await insert('ros_habit_logs', { habit_id: h.id, date, amount: 1 })
+      onDone(h, true)
     }
-    void log(h, date, next)
   }
+
   return (
-    <div className={'habit' + (done ? ' done' : '')} style={{ ['--c' as string]: h.color }} data-testid="habit-card">
-      <button type="button" onClick={tap} aria-label={`${done ? 'Desmarcar' : 'Marcar'} ${h.name}`} aria-pressed={done} style={{ background: 'none', border: 0, padding: 0, position: 'relative' }} data-testid="habit-tap">
-        <Ring value={amount / goal} color={h.color} size={62}>{done ? '✓' : h.emoji}</Ring>
-        {burst > 0 && done && <Confetti key={burst} color={h.color} />}
-      </button>
-      <div className="grow" role={onEdit ? 'button' : undefined} tabIndex={onEdit ? 0 : undefined} onClick={() => onEdit?.(h)} style={{ cursor: onEdit ? 'pointer' : undefined }}>
-        <b>{h.name}</b>
-        <div className="s">
-          {h.goal_type === 'count'
-            ? `${amount} de ${goal} ${h.unit}`
-            : done
-              ? '¡Listo por hoy! +1 🐟'
-              : h.subtitle || 'Toca el círculo para marcarlo'}
-          {h.time ? ` · 🔔 ${h.time.slice(0, 5)}` : ''}
+    <div className={'weekly-card' + (weekComplete ? ' complete' : '')} data-testid="special-habit-card">
+      <div className="row between" style={{ gap: 12 }}>
+        <div className="col" style={{ gap: 3, minWidth: 0 }}>
+          <div className="row" style={{ gap: 8 }}>
+            <b style={{ fontSize: 15 }}>{h.name}</b>
+            <Pill tone={weekComplete ? 'good' : 'accent'}>Semanal · {count}/{target}</Pill>
+          </div>
+          <span className="small muted">
+            {h.subtitle || `Meta: ${target} sesiones esta semana`}
+            {st.current > 0 ? ` · ${st.current} sem. seguidas` : ''}
+          </span>
         </div>
-        {streak > 0 && <div className="s" style={{ color: h.color, fontWeight: 600 }}>🔥 {streak} {streak === 1 ? 'día' : 'días'} seguidos</div>}
+
+        <div className="row nw" style={{ gap: 8 }}>
+          <div className="weekly-dots" aria-label={`${count} de ${target} sesiones`}>
+            {Array.from({ length: target }, (_, i) => (
+              <span key={i} className={'weekly-dot' + (i < count ? ' on' : '')} />
+            ))}
+          </div>
+          <button
+            type="button"
+            className={'btn sm ' + (doneToday ? 'soft' : '')}
+            onClick={() => void toggleToday()}
+          >
+            {doneToday ? 'Hecho hoy' : 'Marcar hoy'}
+          </button>
+          <button className="btn ghost icon sm" onClick={() => onEdit(h)} aria-label="Editar hábito semanal">
+            <Icon d={IC.edit} size={15} />
+          </button>
+        </div>
       </div>
-      {h.goal_type === 'count' && amount > 0 && <button type="button" className="btn ghost sm" onClick={() => void log(h, date, amount - 1)} aria-label={`Restar uno a ${h.name}`}>−1</button>}
     </div>
   )
 }
 
 function HabitForm({ habit, onClose }: { habit: Partial<Habit>; onClose: () => void }) {
-  const { insert, update, remove, data } = useStore()
+  const { data, insert, update, remove } = useStore()
   const confirm = useConfirm()
-  const [f, setF] = useState<Partial<Habit>>({
-    name: '', emoji: '✅', color: HABIT_COLORS[0], days: [0, 1, 2, 3, 4, 5, 6], time: null,
-    goal_type: 'bool', goal_amount: 1, unit: 'veces', room: 'estudio', weekly_target: null, special: false, subtitle: '',
-    ...habit,
-  })
-  const set = (p: Partial<Habit>) => setF((x) => ({ ...x, ...p }))
-  const isWeekly = !!(f.weekly_target && f.weekly_target > 0)
-  const ok = !!(f.name || '').trim() && (isWeekly || (f.days ?? []).length > 0)
-  const save = () => {
-    if (!ok) return
+  const [name, setName] = useState(habit.name ?? '')
+  const [subtitle, setSubtitle] = useState(habit.subtitle ?? '')
+  const [emoji, setEmoji] = useState(habit.emoji ?? '🎯')
+  const [color, setColor] = useState(habit.color ?? COLORS[0])
+  const [room, setRoom] = useState<LuciusRoom>(habit.room ?? 'estudio')
+  const [mode, setMode] = useState<'daily' | 'weekly'>(habit.weekly_target && habit.weekly_target > 0 ? 'weekly' : 'daily')
+  const [weeklyTarget, setWeeklyTarget] = useState(habit.weekly_target ?? 3)
+  const [days, setDays] = useState<number[]>(habit.days?.length ? habit.days : [1, 2, 3, 4, 5, 6, 7])
+  const [time, setTime] = useState(habit.time?.slice(0, 5) ?? '')
+  const [goalType, setGoalType] = useState<Habit['goal_type']>(habit.goal_type ?? 'bool')
+  const [goalAmount, setGoalAmount] = useState(habit.goal_amount ?? 1)
+  const [unit, setUnit] = useState(habit.unit ?? '')
+
+  const toggleDay = (d: number) => setDays((a) => a.includes(d) ? (a.length > 1 ? a.filter((x) => x !== d) : a) : [...a, d].sort())
+  const save = async () => {
+    if (!name.trim()) return
+    const isW = mode === 'weekly'
     const row = {
-      name: f.name!.trim(),
-      emoji: f.emoji!,
-      color: f.color!,
-      days: isWeekly ? [0, 1, 2, 3, 4, 5, 6] : f.days!,
-      time: f.time || null,
-      goal_type: isWeekly ? ('bool' as const) : f.goal_type!,
-      goal_amount: !isWeekly && f.goal_type === 'count' ? Math.max(1, Number(f.goal_amount) || 1) : 1,
-      unit: (f.unit || 'veces').trim(),
-      room: f.room || 'estudio',
-      weekly_target: isWeekly ? Math.max(1, Math.min(7, Number(f.weekly_target) || 3)) : null,
-      special: Boolean(f.special),
-      subtitle: (f.subtitle || '').trim(),
+      name: name.trim(),
+      subtitle: subtitle.trim(),
+      emoji: emoji.trim() || '🎯',
+      color,
+      room,
+      days: isW ? [1, 2, 3, 4, 5, 6, 7] : days,
+      time: time || null,
+      goal_type: isW ? ('bool' as const) : goalType,
+      goal_amount: !isW && goalType === 'count' ? Math.max(1, Number(goalAmount) || 1) : 1,
+      unit: !isW && goalType === 'count' ? unit.trim() : '',
+      weekly_target: isW ? Math.max(1, Math.min(7, Number(weeklyTarget) || 3)) : null,
+      special: isW,
+      archived: habit.archived ?? false,
+      sort: habit.sort ?? data.ros_habits.length,
     }
-    if (habit.id) void update('ros_habits', habit.id, row)
-    else void insert('ros_habits', { ...row, archived: false, sort: Math.max(0, ...data.ros_habits.map((h) => h.sort)) + 1 })
+    if (habit.id) await update('ros_habits', habit.id, row)
+    else await insert('ros_habits', row)
     onClose()
   }
+  const del = async () => {
+    if (!habit.id) return
+    if (await confirm({ title: '¿Borrar este hábito?', text: 'Se borra junto con su historial.', ok: 'Borrar', danger: true })) {
+      await remove('ros_habits', habit.id)
+      onClose()
+    }
+  }
+
   return (
     <Modal title={habit.id ? 'Editar hábito' : 'Nuevo hábito'} onClose={onClose}>
-      <div className="form">
-        <Field label="Nombre" full><input className="in" data-testid="habit-name" autoFocus value={f.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder="Ej: Leer, Tomar agua, Hacer ejercicio" /></Field>
-        <Field label="Detalle corto (opcional)" full><input className="in" value={f.subtitle || ''} onChange={(e) => set({ subtitle: e.target.value })} placeholder="Ej: 10 páginas, 1 video y 3 líneas de notas…" /></Field>
-        <Field label="Cuarto de la casa" full>
-          <div className="chips">
-            {PULITAS_ROOMS.map((r) => (
-              <button key={r.id} type="button" className={'chip' + (f.room === r.id ? ' on' : '')} onClick={() => set({ room: r.id })}>{r.emoji} {r.name}</button>
-            ))}
-          </div>
+      <div className="col">
+        <Field label="Nombre"><input className="in" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej: Leer 15 páginas" autoFocus /></Field>
+        <Field label="Detalle corto (opcional)"><input className="in" value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder="Ej: Antes de dormir" /></Field>
+        <Field label="Frecuencia">
+          <Seg value={mode} onChange={(v) => setMode(v as 'daily' | 'weekly')} label="Frecuencia" options={[
+            { id: 'daily', label: 'Diario' },
+            { id: 'weekly', label: 'Veces por semana' },
+          ]} />
         </Field>
-        <Field label="Frecuencia" full>
-          <Seg
-            value={isWeekly ? 'weekly' : 'daily'}
-            onChange={(v) => set(v === 'weekly' ? { weekly_target: 3, special: true } : { weekly_target: null, special: false })}
-            options={[{ id: 'daily', label: 'Diario / por días' }, { id: 'weekly', label: '⭐ Veces por semana' }]}
-          />
-        </Field>
-        {isWeekly ? (
-          <Field label="¿Cuántas veces por semana?" full>
-            <input className="in" type="number" min={1} max={7} inputMode="numeric" value={f.weekly_target ?? 3} onChange={(e) => set({ weekly_target: Math.max(1, Math.min(7, Number(e.target.value) || 1)) })} />
+        {mode === 'weekly' ? (
+          <Field label="Sesiones por semana">
+            <input className="in" type="number" min={1} max={7} value={weeklyTarget} onChange={(e) => setWeeklyTarget(Number(e.target.value))} />
           </Field>
         ) : (
           <>
-            <Field label="¿Qué días toca?" full>
-              <div className="chips">{DAYS_SHORT.map((d, i) => {
-                const on = (f.days ?? []).includes(i)
-                return <button key={i} type="button" className={'chip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => set({ days: on ? f.days!.filter((x) => x !== i) : [...(f.days ?? []), i].sort() })}>{d}</button>
-              })}</div>
+            <Field label="Tipo de registro">
+              <Seg value={goalType} onChange={(v) => setGoalType(v as Habit['goal_type'])} label="Tipo" options={[
+                { id: 'bool', label: 'Sí / No' },
+                { id: 'count', label: 'Cantidad (veces, litros…)' },
+              ]} />
             </Field>
-            <Field label="Meta del día" full><Seg value={f.goal_type!} onChange={(v) => set({ goal_type: v })} options={[{ id: 'bool', label: 'Sí o no' }, { id: 'count', label: 'Cantidad' }]} /></Field>
-            {f.goal_type === 'count' && <>
-              <Field label="¿Cuánto?"><input className="in" type="number" min={1} inputMode="numeric" value={f.goal_amount ?? 1} onChange={(e) => set({ goal_amount: Number(e.target.value) })} /></Field>
-              <Field label="¿De qué?"><input className="in" value={f.unit || ''} onChange={(e) => set({ unit: e.target.value })} placeholder="veces, litros, páginas…" /></Field>
-            </>}
+            {goalType === 'count' && (
+              <div className="form">
+                <Field label="Meta diaria"><input className="in" type="number" min={1} value={goalAmount} onChange={(e) => setGoalAmount(Number(e.target.value))} /></Field>
+                <Field label="Unidad"><input className="in" value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="veces, litros, págs" /></Field>
+              </div>
+            )}
+            <Field label="Días">
+              <div className="chips">{DAYS_SHORT.map((d, i) => <button key={d} type="button" className={'chip' + (days.includes(i + 1) ? ' on' : '')} onClick={() => toggleDay(i + 1)}>{d}</button>)}</div>
+            </Field>
           </>
         )}
-        <Field label="Ícono" full><div className="chips">{HABIT_EMOJIS.map((e) => <button key={e} type="button" className={'dot' + (f.emoji === e ? ' on' : '')} aria-pressed={f.emoji === e} onClick={() => set({ emoji: e })}>{e}</button>)}</div></Field>
-        <Field label="Color" full><div className="chips">{HABIT_COLORS.map((c) => <button key={c} type="button" className={'dot' + (f.color === c ? ' on' : '')} aria-pressed={f.color === c} style={{ background: c }} onClick={() => set({ color: c })} />)}</div></Field>
-        <Field label="Hora (opcional)" hint="Si le pones hora, te avisa antes."><input className="in" type="time" value={f.time || ''} onChange={(e) => set({ time: e.target.value || null })} /></Field>
-      </div>
-      <div className="row between" style={{ marginTop: 14 }}>
-        {habit.id ? <button className="btn ghost danger" onClick={async () => { if (await confirm({ title: '¿Borrar este hábito?', text: 'Se borra también todo su historial.' })) { void remove('ros_habits', habit.id!); onClose() } }}><Icon d={IC.trash} size={16} /> Borrar</button> : <span />}
-        <div className="row"><button className="btn ghost" onClick={onClose}>Cancelar</button><button className="btn" data-testid="habit-save" disabled={!ok} onClick={save}>Guardar</button></div>
+        <Field label="Cuarto de la casa">
+          <div className="chips">
+            {PULITAS_ROOMS.map((r) => (
+              <button key={r.id} type="button" className={'chip' + (room === r.id ? ' on' : '')} onClick={() => setRoom(r.id)}>
+                {r.name}
+              </button>
+            ))}
+          </div>
+        </Field>
+        <div className="form">
+          <Field label="Color">
+            <div className="chips">{COLORS.map((c) => <button key={c} type="button" className={'dot' + (color === c ? ' on' : '')} style={{ background: c }} onClick={() => setColor(c)} aria-label={`Color ${c}`} />)}</div>
+          </Field>
+          <Field label="Recordatorio (opcional)">
+            <input className="in" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="Ícono opcional">
+          <div className="chips">{EMOJIS.map((em) => <button key={em} type="button" className={'chip' + (emoji === em ? ' on' : '')} onClick={() => setEmoji(em)}>{em}</button>)}</div>
+        </Field>
+        <div className="row" style={{ marginTop: 4 }}>
+          {habit.id && <button className="btn ghost danger" onClick={() => void del()}>Borrar</button>}
+          <span className="grow" />
+          <button className="btn ghost" onClick={onClose}>Cancelar</button>
+          <button className="btn" onClick={() => void save()}>{habit.id ? 'Guardar' : 'Crear'}</button>
+        </div>
       </div>
     </Modal>
   )
 }
 
-function AnnualProgress({ habits, onEdit }: { habits: Habit[]; onEdit: (h: Habit) => void }) {
-  const { data } = useStore()
-  const logs = data.ros_habit_logs
-  const day = today()
-  const yearStart = `${day.slice(0, 4)}-01-01`
+export default function Lucius() {
+  const { data, setSettings } = useStore()
+  const td = today()
+  const currentYear = Number(td.slice(0, 4))
+  const [tab, setTab] = useState<'casa' | 'progreso' | 'armario'>('casa')
+  const [shopCat, setShopCat] = useState<'head' | 'face' | 'house' | 'snacks'>('head')
+  const [year, setYear] = useState(currentYear)
+  const [selectedRoom, setSelectedRoom] = useState<LuciusRoom | null>(null)
+  const [edit, setEdit] = useState<Partial<Habit> | null>(null)
+  const [justDone, setJustDone] = useState<string | null>(null)
+  const [petting, setPetting] = useState(false)
+  const [eating, setEating] = useState(false)
 
-  const dailyHabits = useMemo(() => habits.filter((h) => !isWeeklyHabit(h)), [habits])
-  const specialHabits = useMemo(() => habits.filter((h) => isWeeklyHabit(h)), [habits])
+  const state = useMemo(() => mergeLuciusState(data.settings.lucius), [data.settings.lucius])
+  const patchState = (p: Partial<LuciusState>) => void setSettings({ lucius: { ...state, ...p } })
 
-  const dayStats = useMemo(() => {
-    const byDate = new Map<string, { count: number; special: boolean }>()
-    const byId = new Map(habits.map((h) => [h.id, h]))
-    for (const l of logs) {
-      const h = byId.get(l.habit_id)
-      if (!h || !habitDone(h, l.amount)) continue
-      const cur = byDate.get(l.date) ?? { count: 0, special: false }
-      cur.count += 1
-      if (h.special) cur.special = true
-      byDate.set(l.date, cur)
-    }
-    return byDate
-  }, [habits, logs])
+  const activeHabits = useMemo(() => data.ros_habits.filter((h) => !h.archived).sort((a, b) => a.sort - b.sort), [data.ros_habits])
+  const weeklyHabits = useMemo(() => activeHabits.filter((h) => isWeeklyHabit(h) || h.special), [activeHabits])
+  const dailyHabits = useMemo(() => activeHabits.filter((h) => !isWeeklyHabit(h) && !h.special && habitScheduled(h, td)), [activeHabits, td])
+  const filteredDaily = selectedRoom ? dailyHabits.filter((h) => (h.room ?? 'estudio') === selectedRoom) : dailyHabits
 
-  const yearActiveDays = useMemo(() => [...dayStats.keys()].filter((d) => d >= yearStart && d <= day).length, [dayStats, yearStart, day])
-  const totalCheckins = useMemo(() => [...dayStats.values()].reduce((a, b) => a + b.count, 0), [dayStats])
-  const specialTotal = useMemo(() => logs.filter((l) => specialHabits.some((h) => h.id === l.habit_id && habitDone(h, l.amount))).length, [logs, specialHabits])
+  const doneDailyCount = dailyHabits.filter((h) => habitDone(h, data.ros_habit_logs.find((l) => l.habit_id === h.id && l.date === td)?.amount ?? 0)).length
+  const totalFish = useMemo(() => earnedCarrots(activeHabits, data.ros_habit_logs), [activeHabits, data.ros_habit_logs])
+  const availableFish = Math.max(0, totalFish - state.spentCarrots)
+  const challenge = useMemo(() => challengeProgress(state.challengeStart, td), [state.challengeStart, td])
+  const bestStreak = useMemo(() => Math.max(0, ...activeHabits.map((h) => habitStreaks(h, data.ros_habit_logs, td).current)), [activeHabits, data.ros_habit_logs, td])
 
-  const allLevel = (d: string) => {
-    const st = dayStats.get(d)
-    if (!st) return 0
-    const denom = Math.max(1, dailyHabits.length || habits.length)
-    return Math.min(1, st.count / denom)
+  const hardToday = isHardDay(state, td)
+  const hardUsed = hardDayUsedThisWeek(state, td)
+  const hour = new Date().getHours()
+
+  const mood: BunnyMood = eating ? 'eating' : petting ? 'petting' : justDone ? 'happy' : (dailyHabits.length > 0 && doneDailyCount >= dailyHabits.length) ? 'happy' : (hour >= 23 || hour < 6) ? 'sleeping' : 'idle'
+
+  const dialogue = useMemo(() => luciusDialogue({
+    tone: state.tone, doneCount: doneDailyCount, totalCount: dailyHabits.length, streak: bestStreak,
+    hour, hardDay: hardToday, justCompleted: justDone, justPetted: petting, justAte: eating,
+  }), [state.tone, doneDailyCount, dailyHabits.length, bestStreak, hour, hardToday, justDone, petting, eating])
+
+  const onPet = () => {
+    playCozySound('pet', state.muted)
+    setPetting(true)
+    setTimeout(() => setPetting(false), 1600)
   }
 
-  const dayDetail = (d: string) => {
-    const st = dayStats.get(d)
-    if (!st) return 'Sin hábitos registrados ese día'
-    return `${st.count} ${st.count === 1 ? 'hábito cumplido' : 'hábitos cumplidos'}${st.special ? ' · 💪 Entrenamiento' : ''}`
+  const onHabitCompleted = (h: Habit, nowDone: boolean) => {
+    if (!nowDone) return
+    playCozySound(h.special || isWeeklyHabit(h) ? 'special' : 'binky', state.muted)
+    setJustDone(h.name)
+    setTimeout(() => setJustDone((cur) => (cur === h.name ? null : cur)), 2400)
   }
 
-  return (
-    <div className="col">
-      <div className="card col">
-        <div className="card-h">
-          <h2>Diagrama del año</h2>
-          <span className="muted small">Estilo GitHub · 52 semanas</span>
-        </div>
-        <div className="grid g3" style={{ gap: 10 }}>
-          <div className="kpi"><span>Días activos</span><b>{yearActiveDays}</b></div>
-          <div className="kpi"><span>Hábitos cumplidos</span><b>{totalCheckins}</b></div>
-          <div className="kpi"><span>Entrenamientos 💪</span><b>{specialTotal}</b></div>
-        </div>
-        <YearHeatmap end={day} level={allLevel} detail={dayDetail} color="#059669" />
-      </div>
-
-      <div className="grid g2">
-        {habits.map((h) => {
-          const st = habitStreaks(h, logs, day)
-          const weekly = isWeeklyHabit(h)
-          const r7 = weekly ? null : habitRate(h, logs, day, 7)
-          const r30 = weekly ? null : habitRate(h, logs, day, 30)
-          const tr = weekly ? null : habitTrend(h, logs, day)
-          const level = (d: string) => {
-            if (weekly) return habitDone(h, habitAmount(logs, h.id, d)) ? 1 : 0
-            return habitScheduled(h, d) ? Math.min(1, habitAmount(logs, h.id, d) / habitGoal(h)) : null
-          }
-          return (
-            <div key={h.id} className="card col" data-testid="habit-progress">
-              <div className="row between nw">
-                <h3 className="cut">{h.emoji} {h.name}</h3>
-                {weekly ? <Pill tone="warn">⭐ {h.weekly_target}×/sem</Pill> : tr && <span className={'trend ' + tr.trend}>{TREND[tr.trend].icon} {TREND[tr.trend].text}</span>}
-              </div>
-              <div className="stats">
-                <div className="stat"><b>🔥 {st.current}</b><span>{weekly ? 'semanas seguidas' : 'racha actual'}</span></div>
-                <div className="stat"><b>🏆 {st.best}</b><span>{weekly ? 'mejor racha (sem)' : 'mejor racha'}</span></div>
-                {weekly ? (
-                  <div className="stat"><b>{habitWeekCount(h, logs, day)}/{h.weekly_target}</b><span>esta semana</span></div>
-                ) : (
-                  <>
-                    <div className="stat"><b>{r7 == null ? '—' : r7 + '%'}</b><span>7 días</span></div>
-                    <div className="stat"><b>{r30 == null ? '—' : r30 + '%'}</b><span>30 días</span></div>
-                  </>
-                )}
-              </div>
-              <Heatmap level={level} end={day} weeks={16} color={h.color} title={(d) => `${fmtLong(d)}: ${habitDone(h, habitAmount(logs, h.id, d)) ? 'Cumplido' : 'Sin marcar'}`} />
-              <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => onEdit(h)}>Editar hábito</button>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function WardrobeAndMemories({
-  state, carrots, onPatch, onFeed,
-}: {
-  state: LuciusState
-  carrots: number
-  onPatch: (patch: Partial<LuciusState>) => void
-  onFeed: () => void
-}) {
-  const [dedText, setDedText] = useState('')
-  const addDedication = () => {
-    const t = dedText.trim()
-    if (!t) return
-    onPatch({ dedications: [{ id: crypto.randomUUID(), text: t, date: today() }, ...state.dedications] })
-    setDedText('')
-  }
-  const equipOrBuy = (id: LuciusAccessory, cost: number) => {
+  const buyOrEquipAcc = (id: LuciusAccessory, cost: number) => {
     if (state.unlocked.includes(id)) {
-      onPatch({ accessory: id })
+      patchState({ accessory: state.accessory === id ? 'none' : id })
       playCozySound('pop', state.muted)
       return
     }
-    if (carrots < cost) return
-    onPatch({
-      unlocked: [...state.unlocked, id],
-      accessory: id,
+    if (availableFish < cost) return
+    patchState({ unlocked: [...state.unlocked, id], accessory: id, spentCarrots: state.spentCarrots + cost })
+    playCozySound('special', state.muted)
+  }
+
+  const buyOrEquipTheme = (id: LuciusHouseTheme, cost: number) => {
+    const owned = (state.unlockedThemes ?? ['clasica']).includes(id)
+    if (owned) {
+      patchState({ houseTheme: id })
+      playCozySound('pop', state.muted)
+      return
+    }
+    if (availableFish < cost) return
+    patchState({
+      unlockedThemes: [...(state.unlockedThemes ?? ['clasica']), id],
+      houseTheme: id,
       spentCarrots: state.spentCarrots + cost,
     })
-    playCozySound('binky', state.muted)
+    playCozySound('special', state.muted)
   }
 
-  return (
-    <div className="col">
-      <div className="card col">
-        <div className="row between">
-          <div>
-            <h2>🐟 Zanahorias Doradas y Armario</h2>
-            <p className="muted small">Ganas +1 🐟 por hábito diario y +3 🐟 por cada entrenamiento.</p>
-          </div>
-          <div className="carrot-pill">🐟 {carrots} disponibles</div>
-        </div>
-
-        <div className="snack-box">
-          <LuciusCat mood="idle" accessory={state.accessory} size={86} />
-          <div className="grow">
-            <b>Dar snack a Lucius</b>
-            <p className="muted small">Le das una pececito crujiente ({SNACK_COST} 🐟). Snacks dados: {state.snacksGiven}.</p>
-          </div>
-          <button type="button" className="btn" disabled={carrots < SNACK_COST} onClick={onFeed}>
-            🐟 Dar ({SNACK_COST})
-          </button>
-        </div>
-
-        <div className="grid g3" style={{ gap: 10 }}>
-          {PULITAS_ACCESSORIES.map((a) => {
-            const owned = state.unlocked.includes(a.id)
-            const equipped = state.accessory === a.id
-            return (
-              <div key={a.id} className={`acc-card${equipped ? ' on' : ''}`}>
-                <div className="acc-ic">{a.emoji}</div>
-                <b>{a.name}</b>
-                <p className="muted small">{a.desc}</p>
-                <button
-                  type="button"
-                  className={equipped ? 'btn soft sm block' : owned ? 'btn ghost sm block' : 'btn sm block'}
-                  disabled={!owned && carrots < a.cost}
-                  onClick={() => equipOrBuy(a.id, a.cost)}
-                >
-                  {equipped ? '✓ Puesto' : owned ? 'Poner' : `Desbloquear · ${a.cost} 🐟`}
-                </button>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="card col memorial-card">
-        <div>
-          <h2>💛 Rincón de Recuerdos de Lucius</h2>
-          <p className="muted small">Siempre acompañándote mientras construyes tu mejor versión.</p>
-        </div>
-        <div className="pulita-photos">
-          <figure className="polaroid">
-            <img src="./lucius-1.jpg" alt="Lucius" />
-            <figcaption>Siempre contigo 💛</figcaption>
-          </figure>
-          <figure className="polaroid">
-            <img src="./lucius-2.jpg" alt="Lucius" />
-            <figcaption>Lucius 🐾✨</figcaption>
-          </figure>
-        </div>
-
-        <div className="quick">
-          <input
-            className="in"
-            value={dedText}
-            onChange={(e) => setDedText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') addDedication() }}
-            placeholder="Escribe una dedicatoria o recuerdo para Lucius…"
-          />
-          <button type="button" className="btn" disabled={!dedText.trim()} onClick={addDedication}>Guardar</button>
-        </div>
-
-        {state.dedications.length > 0 && (
-          <ul className="list">
-            {state.dedications.map((d) => (
-              <li key={d.id} className="item">
-                <div className="grow">
-                  <div className="t">{d.text}</div>
-                  <div className="s">{fmtLong(d.date)}</div>
-                </div>
-                <button
-                  type="button"
-                  className="btn ghost icon"
-                  aria-label="Borrar dedicatoria"
-                  onClick={() => onPatch({ dedications: state.dedications.filter((x) => x.id !== d.id) })}
-                >
-                  <Icon d={IC.trash} size={15} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  )
-}
-
-export default function Lucius() {
-  const { data, setSettings } = useStore()
-  const state = useMemo(() => mergeLuciusState(data.settings.lucius), [data.settings.lucius])
-  const [view, setView] = useState<'hoy' | 'progreso' | 'armario'>('hoy')
-  const [edit, setEdit] = useState<Partial<Habit> | null>(null)
-  const [date, setDate] = useState(today())
-  const [activeRoom, setActiveRoom] = useState<LuciusRoom | null>(null)
-  const [tempMood, setTempMood] = useState<BunnyMood | null>(null)
-  const [dialogue, setDialogue] = useState(() => pickDialogue(state.tone, 'greeting'))
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const day = today()
-  const habits = useMemo(() => data.ros_habits.filter((h) => !h.archived).sort((a, b) => a.sort - b.sort), [data.ros_habits])
-  const specialHabits = useMemo(() => habits.filter((h) => isWeeklyHabit(h)), [habits])
-  const dailyHabits = useMemo(() => habits.filter((h) => !isWeeklyHabit(h)), [habits])
-  const due = useMemo(() => dailyHabits.filter((h) => h.days.includes((new Date(date + 'T12:00').getDay() + 6) % 7)), [dailyHabits, date])
-  const doneN = due.filter((h) => habitDone(h, habitAmount(data.ros_habit_logs, h.id, date))).length
-
-  const visibleDaily = activeRoom ? due.filter((h) => (h.room ?? 'estudio') === activeRoom) : due
-  const visibleSpecial = activeRoom ? specialHabits.filter((h) => (h.room ?? 'estudio') === activeRoom) : specialHabits
-
-  const carrots = useMemo(() => availableCarrots(habits, data.ros_habit_logs, state), [habits, data.ros_habit_logs, state])
-  const totalEarned = useMemo(() => earnedCarrots(habits, data.ros_habit_logs), [habits, data.ros_habit_logs])
-  const challenge = useMemo(() => challengeProgress(state, day), [state, day])
-  const hardUsed = hardDayUsedThisWeek(state, day)
-  const isHardToday = hardUsed === day
-
-  const patchLucius = (patch: Partial<LuciusState>) => {
-    void setSettings({ lucius: { ...state, ...patch } })
-  }
-
-  const flashMood = (m: BunnyMood, ms = 2400) => {
-    if (timerRef.current) clearTimeout(timerRef.current)
-    setTempMood(m)
-    timerRef.current = setTimeout(() => setTempMood(null), ms)
-  }
-
-  const baseMood: BunnyMood = useMemo(() => {
-    const h = new Date().getHours()
-    if (h >= 23 || h < 6) return 'sleeping'
-    if (due.length > 0 && doneN === due.length) return 'happy'
-    if (h >= 19 && doneN === 0 && due.length > 0) return 'sad'
-    return 'idle'
-  }, [doneN, due.length])
-
-  const mood = tempMood ?? baseMood
-
-  const onHabitComplete = (h: Habit) => {
-    setActiveRoom(h.room ?? 'estudio')
-    flashMood('happy', 2600)
-    if (h.special) {
-      playCozySound('special', state.muted)
-      setDialogue(pickDialogue(state.tone, 'special'))
-    } else if (doneN + 1 >= due.length && due.length > 0) {
-      playCozySound('special', state.muted)
-      setDialogue(pickDialogue(state.tone, 'all_done'))
-    } else {
-      playCozySound('binky', state.muted)
-      setDialogue(pickDialogue(state.tone, 'done'))
-    }
-  }
-
-  const onPet = () => {
-    flashMood('petting', 2200)
-    playCozySound('pet', state.muted)
-    setDialogue(pickDialogue(state.tone, 'pet'))
-  }
-
-  const onFeed = () => {
-    if (carrots < SNACK_COST) return
-    patchLucius({ spentCarrots: state.spentCarrots + SNACK_COST, snacksGiven: state.snacksGiven + 1 })
-    setView('hoy')
-    flashMood('eating', 2800)
+  const giveSnack = (cost: number) => {
+    if (availableFish < cost) return
     playCozySound('eat', state.muted)
-    setDialogue(pickDialogue(state.tone, 'eat'))
+    setEating(true)
+    patchState({ spentCarrots: state.spentCarrots + cost, snacksGiven: state.snacksGiven + 1 })
+    setTimeout(() => setEating(false), 2000)
   }
 
-  const onSelectRoom = (r: LuciusRoom) => {
-    const next = activeRoom === r ? null : r
-    setActiveRoom(next)
+  const activateHardDay = () => {
+    if (hardToday || hardUsed) return
+    patchState({ hardDays: [...state.hardDays, td] })
     playCozySound('pop', state.muted)
-    if (next) setDialogue(pickDialogue(state.tone, 'room', roomLabel(next, state)))
   }
-
-  const toggleHardDay = () => {
-    if (hardUsed) return
-    patchLucius({ hardDays: [...state.hardDays, day] })
-    flashMood('petting', 2400)
-    playCozySound('pet', state.muted)
-    setDialogue(pickDialogue(state.tone, 'hard_day'))
-  }
-
-  const cycleTone = () => {
-    const order: LuciusTone[] = ['chileno', 'tierno', 'motivador']
-    const next = order[(order.indexOf(state.tone) + 1) % order.length]
-    patchLucius({ tone: next })
-    setDialogue(pickDialogue(next, 'greeting'))
-  }
-
-  const toneLabel: Record<LuciusTone, string> = { chileno: 'Chileno', tierno: 'Tierno', motivador: 'Motivador' }
 
   return (
     <>
-      <Head
-        title="Lucius"
-        sub={due.length ? `${doneN} de ${due.length} hábitos diarios hoy · 🐟 ${carrots}` : 'Construye la casita de Lucius día a día'}
-      >
-        <button className="btn ghost sm" onClick={cycleTone} title="Cambiar tono de Lucius">💬 {toneLabel[state.tone]}</button>
-        <button className="btn ghost icon" onClick={() => patchLucius({ muted: !state.muted })} aria-label={state.muted ? 'Activar sonidos' : 'Silenciar sonidos'} title={state.muted ? 'Activar sonidos' : 'Silenciar'}>
-          {state.muted ? '🔇' : '🔊'}
+      <Head title="Lucius" sub={`Día ${challenge.day} de 66 · ${challenge.stage} · ${availableFish} pececitos`}>
+        <button className="btn ghost sm" onClick={() => patchState({ muted: !state.muted })}>
+          {state.muted ? 'Silenciado' : 'Sonido'}
         </button>
-        <button className="btn" data-testid="habit-new" onClick={() => setEdit({})}><Icon d={IC.plus} size={18} /> Nuevo</button>
+        <button className="btn" onClick={() => setEdit({})}><Icon d={IC.plus} size={18} /> Hábito</button>
       </Head>
 
       <div className="col">
-        <Seg
-          value={view}
-          onChange={setView}
-          label="Vista de Lucius"
-          options={[
-            { id: 'hoy', label: '🏠 Casa y Hoy' },
-            { id: 'progreso', label: '🟩 Progreso anual' },
-            { id: 'armario', label: `🎩 Armario (${carrots} 🐟)` },
-          ]}
-        />
+        <Seg value={tab} onChange={(v) => setTab(v as typeof tab)} label="Vista de Lucius" options={[
+          { id: 'casa', label: 'Casa y Hoy' },
+          { id: 'progreso', label: 'Progreso anual' },
+          { id: 'armario', label: `Tienda (${availableFish})` },
+        ]} />
 
-        {view === 'hoy' && (
+        {tab === 'casa' && (
           <>
             <LuciusHouse
-              state={state}
-              habits={habits}
+              habits={activeHabits}
               logs={data.ros_habit_logs}
-              activeRoom={activeRoom}
+              state={state}
               mood={mood}
               dialogue={dialogue}
-              onSelectRoom={onSelectRoom}
+              selectedRoom={selectedRoom}
+              onSelectRoom={setSelectedRoom}
               onPet={onPet}
-              onNextDialogue={() => setDialogue(pickDialogue(state.tone, doneN === 0 && new Date().getHours() >= 19 ? 'sad' : 'greeting'))}
             />
 
-            {/* Barra Reto 66 días + Escudo Día Difícil */}
-            <div className="card tight col" style={{ gap: 8 }}>
-              <div className="row between">
-                <div className="row" style={{ gap: 6 }}>
-                  <b>{challenge.emoji} Día {challenge.day} de 66</b>
-                  <Pill tone="accent">{challenge.stage}</Pill>
-                  {isHardToday && <Pill tone="warn">🛡️ Día Difícil activo</Pill>}
+            <div className="card tight">
+              <div className="row between" style={{ marginBottom: 6 }}>
+                <div>
+                  <b>Reto de 66 días · Día {challenge.day}</b>
+                  <span className="small muted"> · {challenge.stage}</span>
                 </div>
                 <div className="row" style={{ gap: 6 }}>
-                  <span className="small muted">🐟 {totalEarned} ganadas</span>
-                  {!hardUsed && (
-                    <button type="button" className="btn ghost sm" onClick={toggleHardDay} title="1 vez por semana: haz versión mini sin culpa">
-                      🛡️ Día difícil
-                    </button>
+                  <Pill tone={doneDailyCount === dailyHabits.length && dailyHabits.length > 0 ? 'good' : ''}>
+                    Hoy: {doneDailyCount}/{dailyHabits.length}
+                  </Pill>
+                  {!hardToday && !hardUsed && (
+                    <button className="btn ghost sm" onClick={activateHardDay}>Día Difícil</button>
                   )}
+                  {hardToday && <Pill tone="accent">Día Difícil activo</Pill>}
                 </div>
               </div>
-              <Bar value={challenge.day / 66} color="#c67d4b" label={`Día ${challenge.day} de 66`} />
+              <Bar value={challenge.day / 66} color="var(--accent)" label="Progreso 66 días" />
             </div>
 
-            {/* Selector de fecha + filtro de cuarto */}
-            <div className="row between">
-              <div className="row nw">
-                <button className="btn ghost icon" aria-label="Día anterior" onClick={() => setDate(addDays(date, -1))}><Icon d={IC.left} /></button>
-                <b>{date === day ? 'Hoy' : date === addDays(day, -1) ? 'Ayer' : fmtLong(date)}</b>
-                <button className="btn ghost icon" aria-label="Día siguiente" disabled={date >= day} onClick={() => setDate(addDays(date, 1))}><Icon d={IC.right} /></button>
-              </div>
-              <div className="row" style={{ gap: 8 }}>
-                {activeRoom && (
-                  <button type="button" className="chip on" onClick={() => setActiveRoom(null)}>
-                    {roomLabel(activeRoom, state)} ×
-                  </button>
-                )}
-                {due.length > 0 && (
-                  <Ring value={doneN / due.length} size={42} stroke={5} color="#c67d4b">
-                    <small style={{ fontSize: 11, fontWeight: 700 }}>{Math.round((doneN / due.length) * 100)}%</small>
-                  </Ring>
-                )}
-              </div>
-            </div>
+            {weeklyHabits.map((h) => (
+              <WeeklyHabitCard key={h.id} h={h} date={td} onEdit={setEdit} onDone={onHabitCompleted} />
+            ))}
 
-            {!habits.length ? (
-              <div className="card">
-                <Empty icon="🐱" title="Crea tu primer hábito" text="Cada hábito que marcas hace crecer la casita de Lucius.">
-                  <button className="btn" onClick={() => setEdit({})}>Crear hábito</button>
-                </Empty>
+            <section className="card col" style={{ gap: 8 }}>
+              <div className="row between">
+                <h2>{selectedRoom ? roomLabel(selectedRoom, state) : 'Hábitos diarios'}</h2>
+                {selectedRoom && <button className="link" onClick={() => setSelectedRoom(null)}>Ver todos</button>}
               </div>
-            ) : (
-              <>
-                {/* Hábito Especial Semanal (Hacer ejercicio 3x/semana) */}
-                {visibleSpecial.map((h) => (
-                  <SpecialHabitCard key={h.id} h={h} date={date} onEdit={setEdit} onComplete={onHabitComplete} />
-                ))}
-
-                {/* Hábitos Diarios */}
-                {visibleDaily.length > 0 ? (
-                  <div className="grid g2">
-                    {visibleDaily.map((h) => (
-                      <HabitCard key={h.id} h={h} date={date} onEdit={setEdit} onComplete={onHabitComplete} />
-                    ))}
-                  </div>
-                ) : !visibleSpecial.length ? (
-                  <div className="card"><Empty icon="🏠" title="No hay hábitos en este cuarto todavía" text="Toca otro cuarto o crea un hábito nuevo aquí." /></div>
-                ) : null}
-
-                {due.length > 0 && doneN === due.length && (
-                  <div className="card center" style={{ background: '#fef3c7', borderColor: '#fde68a' }}>
-                    <b>🎉 ¡Día completo!</b> <span className="muted">Lucius está saltando de felicidad.</span>
-                  </div>
-                )}
-              </>
-            )}
+              {filteredDaily.length ? (
+                filteredDaily.map((h) => <HabitCard key={h.id} h={h} date={td} onEdit={setEdit} onDone={onHabitCompleted} />)
+              ) : (
+                <Empty title="Aún no tienes hábitos" text="Toca + Hábito para crear tus primeros hábitos y hacer crecer la casa de Lucius." />
+              )}
+            </section>
           </>
         )}
 
-        {view === 'progreso' && <AnnualProgress habits={habits} onEdit={setEdit} />}
+        {tab === 'progreso' && (
+          <div className="col">
+            <div className="card col">
+              <div className="row between">
+                <h2>Mapa anual de hábitos</h2>
+                <div className="row nw" style={{ gap: 4 }}>
+                  <button className="btn ghost sm" onClick={() => setYear((y) => y - 1)}>← {year - 1}</button>
+                  <Pill tone="accent">{year}</Pill>
+                  <button className="btn ghost sm" onClick={() => setYear((y) => y + 1)}>{year + 1} →</button>
+                </div>
+              </div>
+              <YearHeatmap year={year} habits={activeHabits} logs={data.ros_habit_logs} summaryFn={dailyHabitSummary} />
+            </div>
 
-        {view === 'armario' && (
-          <WardrobeAndMemories state={state} carrots={carrots} onPatch={patchLucius} onFeed={onFeed} />
+            <div className="grid g3">
+              <div className="card tight"><div className="muted small">Pececitos totales</div><div className="kpi">{totalFish}</div></div>
+              <div className="card tight"><div className="muted small">Mejor racha actual</div><div className="kpi">{bestStreak} d</div></div>
+              <div className="card tight"><div className="muted small">Etapa del reto</div><div className="kpi">{challenge.stage}</div></div>
+            </div>
+
+            <section className="card col" style={{ gap: 8 }}>
+              <h2>Detalle por hábito</h2>
+              {activeHabits.length ? activeHabits.map((h) => {
+                const st = habitStreaks(h, data.ros_habit_logs, td)
+                const isW = isWeeklyHabit(h)
+                return (
+                  <div key={h.id} className="row between" style={{ padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
+                    <div>
+                      <b>{h.name}</b>
+                      <div className="small muted">{isW ? `Meta: ${h.weekly_target}×/semana` : 'Diario'} · {roomLabel(h.room ?? 'estudio', state)}</div>
+                    </div>
+                    <div className="row nw" style={{ gap: 8 }}>
+                      <Pill tone={st.current > 0 ? 'good' : ''}>Actual: {st.current}{isW ? ' sem' : ' d'}</Pill>
+                      <Pill>Mejor: {st.best}{isW ? ' sem' : ' d'}</Pill>
+                    </div>
+                  </div>
+                )
+              }) : <Empty title="Sin hábitos todavía" text="Cuando agregues tus hábitos verás aquí tus rachas." />}
+            </section>
+          </div>
+        )}
+
+        {tab === 'armario' && (
+          <div className="col">
+            <div className="studio-banner">
+              <LuciusCat mood={mood} accessory={state.accessory} size={136} onPet={onPet} />
+              <div className="col grow" style={{ gap: 6 }}>
+                <div className="row between">
+                  <h2>Tienda y Armario</h2>
+                  <Pill tone="accent">{availableFish} pececitos disponibles</Pill>
+                </div>
+                <p className="small muted">Gana pececitos al cumplir tus hábitos diarios (+1) y semanales (+3). Prueba accesorios, cambia el estilo de la casa o dale un snack a Lucius.</p>
+                <div className="row" style={{ gap: 6, marginTop: 4 }}>
+                  <span className="small muted">Tono de diálogo:</span>
+                  {(['chileno', 'tierno', 'motivador'] as LuciusTone[]).map((t) => (
+                    <button key={t} type="button" className={'chip' + (state.tone === t ? ' on' : '')} onClick={() => patchState({ tone: t })}>
+                      {t === 'chileno' ? 'Chileno' : t === 'tierno' ? 'Tierno' : 'Motivador'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <Seg value={shopCat} onChange={(v) => setShopCat(v as typeof shopCat)} label="Categorías de tienda" options={[
+              { id: 'head', label: 'Cabeza (6)' },
+              { id: 'face', label: 'Rostro y Cuello (6)' },
+              { id: 'house', label: 'Casa (4)' },
+              { id: 'snacks', label: 'Snacks (3)' },
+            ]} />
+
+            {(shopCat === 'head' || shopCat === 'face') && (
+              <div className="grid g3">
+                {PULITAS_ACCESSORIES.filter((a) => a.category === shopCat).map((acc) => {
+                  const owned = state.unlocked.includes(acc.id)
+                  const equipped = state.accessory === acc.id
+                  const canBuy = availableFish >= acc.cost
+                  return (
+                    <div key={acc.id} className={'shop-card' + (equipped ? ' equipped' : '')}>
+                      <div className="shop-thumb"><AccessoryPreview id={acc.id} size={48} /></div>
+                      <b>{acc.name}</b>
+                      <span className="tiny muted">{acc.desc}</span>
+                      <button
+                        type="button"
+                        className={'btn sm ' + (equipped ? 'soft' : owned ? 'ghost' : '')}
+                        disabled={!owned && !canBuy}
+                        onClick={() => buyOrEquipAcc(acc.id, acc.cost)}
+                      >
+                        {equipped ? 'Equipado (quitar)' : owned ? 'Equipar' : `Desbloquear · ${acc.cost}`}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            {shopCat === 'house' && (
+              <div className="grid g2">
+                {HOUSE_THEMES.map((th) => {
+                  const owned = (state.unlockedThemes ?? ['clasica']).includes(th.id)
+                  const active = (state.houseTheme ?? 'clasica') === th.id
+                  const canBuy = availableFish >= th.cost
+                  return (
+                    <div key={th.id} className={'shop-card' + (active ? ' equipped' : '')} style={{ alignItems: 'flex-start', textAlign: 'left' }}>
+                      <div className="theme-swatch" style={{ background: `linear-gradient(135deg, ${th.roof} 0%, ${th.frame} 55%, ${th.wall} 100%)` }} />
+                      <b>{th.name}</b>
+                      <span className="small muted">{th.desc}</span>
+                      <button
+                        type="button"
+                        className={'btn sm ' + (active ? 'soft' : owned ? 'ghost' : '')}
+                        disabled={!owned && !canBuy}
+                        onClick={() => buyOrEquipTheme(th.id, th.cost)}
+                      >
+                        {active ? 'Tema activo' : owned ? 'Aplicar tema' : `Desbloquear · ${th.cost}`}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            {shopCat === 'snacks' && (
+              <div className="grid g3">
+                {SNACKS.map((sn) => (
+                  <div key={sn.id} className="shop-card">
+                    <b>{sn.name}</b>
+                    <span className="tiny muted">{sn.desc}</span>
+                    <button type="button" className="btn sm" disabled={availableFish < sn.cost} onClick={() => giveSnack(sn.cost)}>
+                      Dar snack · {sn.cost}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </div>
 

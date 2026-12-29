@@ -1,12 +1,17 @@
 export interface Toggle { id: string; on: boolean }
 export type LuciusRoom = 'gimnasio' | 'pieza' | 'cocina' | 'jardin' | 'biblioteca' | 'estudio'
 export type LuciusTone = 'tierno' | 'chileno' | 'motivador'
-export type LuciusAccessory = 'none' | 'mago' | 'lentes' | 'banda' | 'bufanda' | 'corona'
+export type LuciusAccessory =
+  | 'none' | 'mago' | 'corona' | 'gorra' | 'boina' | 'audifonos' | 'estrellas'
+  | 'lentes' | 'lentes_sol' | 'banda' | 'bufanda' | 'humita' | 'capa'
+export type LuciusHouseTheme = 'clasica' | 'nordica' | 'japon' | 'loft'
 export interface LuciusDedication { id: string; text: string; date: string }
 export interface LuciusState {
   tone: LuciusTone
   accessory: LuciusAccessory
   unlocked: LuciusAccessory[]
+  houseTheme?: LuciusHouseTheme
+  unlockedThemes?: LuciusHouseTheme[]
   spentCarrots: number
   snacksGiven: number
   hardDays: string[]

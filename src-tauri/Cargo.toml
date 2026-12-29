@@ -1,6 +1,6 @@
 [package]
 name = "raphael-os"
-version = "1.0.0"
+version = "1.1.0"
 description = "Raphael OS: el sistema personal de Raphael"
 edition = "2021"
 

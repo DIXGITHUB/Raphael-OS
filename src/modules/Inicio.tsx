@@ -3,7 +3,7 @@ import { useStore } from '../lib/store'
 import { HOME_CARDS, mergeToggles, SECTIONS } from '../lib/defaults'
 import { clp, fmtLong, monthKey, today } from '../lib/dates'
 import { goalProgress, habitDone, habitScheduled, habitWeekCount, isWeeklyHabit, moneySummary, tasksForToday } from '../lib/logic'
-import { earnedCarrots, mergeLuciusState } from '../lib/lucius'
+import { challengeProgress, earnedCarrots, mergeLuciusState } from '../lib/lucius'
 import { LuciusCat } from '../components/LuciusArt'
 import { Bar, Pill } from '../ui'
 import { go } from '../App'
@@ -30,6 +30,7 @@ export default function Inicio() {
   const habitsDone = habits.filter((h) => habitDone(h, data.ros_habit_logs.find((l) => l.habit_id === h.id && l.date === td)?.amount ?? 0)).length
   const luciusState = useMemo(() => mergeLuciusState(data.settings.lucius), [data.settings.lucius])
   const fish = Math.max(0, earnedCarrots(allActiveHabits, data.ros_habit_logs) - luciusState.spentCarrots)
+  const challenge = useMemo(() => challengeProgress(luciusState.challengeStart, td), [luciusState.challengeStart, td])
   const reading = useMemo(() => data.ros_books.filter((b) => (b.status || (b.finished_at ? 'done' : 'reading')) === 'reading'), [data.ros_books])
   const goals = useMemo(() => data.ros_goals.filter((g) => !g.done_at).slice(0, 3), [data.ros_goals])
   const mon = useMemo(() => moneySummary(data.ros_money, monthKey(td)), [data.ros_money, td])
@@ -43,24 +44,34 @@ export default function Inicio() {
 
   const render: Record<string, () => ReactNode> = {
     lucius: () => visible.has('lucius') && (
-      <Card key="lucius" title={`Lucius · ${habitsDone}/${habits.length}`} to="lucius" action="Ir a la casa">
-        <div className="row between" style={{ marginBottom: 10, background: '#fff8ee', padding: '10px 12px', borderRadius: 12, border: '1px solid #f2dec7' }}>
-          <div className="row nw" style={{ gap: 10 }}>
-            <LuciusCat mood={habits.length > 0 && habitsDone >= habits.length ? 'happy' : 'idle'} accessory={luciusState.accessory} size={64} onPet={() => go('lucius')} />
-            <div>
-              <b>{habits.length > 0 && habitsDone >= habits.length ? '¡Día completo! 🎉' : `🐟 ${fish} pececitos`}</b>
-              <div className="small muted">
-                {specialHabit
-                  ? `${specialHabit.emoji} ${specialHabit.name}: ${habitWeekCount(specialHabit, data.ros_habit_logs, td)}/${specialHabit.weekly_target ?? 3} esta sem.`
-                  : 'Toca para ver a Lucius y su casa'}
+      <section key="lucius" className="card inicio-pet-card" style={{ gridColumn: '1 / -1' }}>
+        <div className="inicio-pet-hero">
+          <LuciusCat mood={habits.length > 0 && habitsDone >= habits.length ? 'happy' : 'idle'} accessory={luciusState.accessory} size={118} onPet={() => go('lucius')} />
+          <div className="col grow" style={{ gap: 8, minWidth: 0 }}>
+            <div className="row between">
+              <div>
+                <h2 style={{ fontSize: 19 }}>Lucius · Día {challenge.day}/66</h2>
+                <div className="small muted">{challenge.stage} · {fish} pececitos disponibles</div>
               </div>
+              <button className="btn sm" onClick={() => go('lucius')}>Abrir casa</button>
+            </div>
+            <Bar value={habits.length ? habitsDone / habits.length : 0} color="var(--accent)" label="Avance de hoy" />
+            <div className="row" style={{ gap: 8 }}>
+              <Pill tone={habits.length > 0 && habitsDone >= habits.length ? 'good' : ''}>Hoy: {habitsDone}/{habits.length} hábitos</Pill>
+              {specialHabit && (
+                <Pill tone="accent">{specialHabit.name}: {habitWeekCount(specialHabit, data.ros_habit_logs, td)}/{specialHabit.weekly_target ?? 3} esta sem.</Pill>
+              )}
             </div>
           </div>
-          <button className="btn soft sm" onClick={() => go('lucius')}>Entrar</button>
         </div>
-        {habits.length ? habits.slice(0, 4).map((h) => <HabitCard key={h.id} h={h} date={td} />)
-          : <p className="muted small">Aún no tienes hábitos. Agrégalos en Lucius para partir tu reto de 66 días.</p>}
-      </Card>
+        {habits.length > 0 ? (
+          <div className="grid g2" style={{ gap: 8, marginTop: 12 }}>
+            {habits.slice(0, 6).map((h) => <HabitCard key={h.id} h={h} date={td} />)}
+          </div>
+        ) : (
+          <p className="muted small" style={{ marginTop: 10 }}>Aún no tienes hábitos. Entra a Lucius para agregar tus primeros hábitos.</p>
+        )}
+      </section>
     ),
     lectura: () => visible.has('lectura') && (
       <Card key="lectura" title="Lectura actual" to="lectura" action="Mis libros">
@@ -69,7 +80,7 @@ export default function Inicio() {
           return (
             <div key={b.id} className="col" style={{ gap: 4, padding: '6px 0' }}>
               <div className="row between">
-                <b className="cut">📖 {b.title}</b>
+                <b className="cut">{b.title}</b>
                 <span className="small muted nw">{b.pages ? `${b.current_page || 0}/${b.pages} (${pct}%)` : `Pág. ${b.current_page || 0}`}</span>
               </div>
               {b.pages > 0 && <Bar value={(b.current_page || 0) / b.pages} color="var(--accent)" label={b.title} />}
@@ -99,8 +110,8 @@ export default function Inicio() {
           const p = goalProgress(g)
           return (
             <div key={g.id} className="col" style={{ gap: 4, padding: '6px 0' }}>
-              <div className="row between"><b className="cut">{g.title}</b><span className="small muted">{p}%</span></div>
-              <Bar value={p / 100} label={g.title} />
+              <div className="row between"><b className="cut">{g.title}</b><span className="small muted">{Math.round(p * 100)}%</span></div>
+              <Bar value={p} label={g.title} />
             </div>
           )
         }) : <p className="muted small">Todavía no has anotado metas.</p>}
@@ -116,7 +127,7 @@ export default function Inicio() {
           <p className="muted small" style={{ textTransform: 'capitalize' }}>{fmtLong(td)}</p>
         </div>
         <div className="row">
-          <Pill tone="accent">🐟 {fish} pececitos</Pill>
+          <Pill tone="accent">{fish} pececitos</Pill>
           <Pill tone={habits.length && habitsDone === habits.length ? 'good' : ''}>{habitsDone}/{habits.length} hábitos</Pill>
         </div>
       </div>
