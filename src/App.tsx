@@ -114,7 +114,7 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
     return () => data.subscription.unsubscribe()
   }, [])
-  if (session === undefined) return <div className="splash"><img src="/avatar.png" width={72} height={72} alt="Cargando" /></div>
+  if (session === undefined) return <div className="splash"><img src="./avatar.jpg" width={72} height={72} alt="Cargando" /></div>
   if (!session) return <Auth />
   return (
     <StoreProvider key={session.user.id} uid={session.user.id} email={session.user.email ?? ''}>

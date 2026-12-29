@@ -405,12 +405,12 @@ function WardrobeAndMemories({
         </div>
         <div className="pulita-photos">
           <figure className="polaroid">
-            <img src="/lucius-1.jpg" alt="Lucius durmiendo acurrucado" />
+            <img src="./lucius-1.jpg" alt="Lucius" />
             <figcaption>Siempre contigo 💛</figcaption>
           </figure>
           <figure className="polaroid">
-            <img src="/lucius-2.jpg" alt="Lucius saliendo de un sombrero de mago" />
-            <figcaption>Lucius el mago 🎩✨</figcaption>
+            <img src="./lucius-2.jpg" alt="Lucius" />
+            <figcaption>Lucius 🐾✨</figcaption>
           </figure>
         </div>
 
