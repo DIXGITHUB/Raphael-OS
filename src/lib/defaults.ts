@@ -3,9 +3,9 @@ import type { MoneyKind, Settings, Toggle } from './types'
 export const SECTIONS: { id: string; label: string; icon: string }[] = [
   { id: 'inicio', label: 'Inicio', icon: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z' },
   { id: 'lucius', label: 'Lucius', icon: 'M5 10 4 4l5 3h6l5-3-1 6a7 7 0 0 1-14 0Zm4 1h.01M15 11h.01M10 14q2 1.5 4 0' },
-  { id: 'lectura', label: 'Lectura', icon: 'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2zM4 20a2 2 0 0 0 2 2h13v-4M8 7h7M8 11h5' },
-  { id: 'tareas', label: 'Tareas', icon: 'M9 11l3 3 8-8M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10' },
   { id: 'plata', label: 'Plata', icon: 'M12 3v18M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3 1.5 2.6 4.5 3.5 4.5 1.8 4.5 3.5-2 3-4.5 3-4.5-1.3-4.5-3' },
+  { id: 'tareas', label: 'Tareas', icon: 'M9 11l3 3 8-8M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10' },
+  { id: 'lectura', label: 'Lectura', icon: 'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2zM4 20a2 2 0 0 0 2 2h13v-4M8 7h7M8 11h5' },
   { id: 'notas', label: 'Notas', icon: 'M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h6' },
   { id: 'metas', label: 'Metas', icon: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zM12 12h.01' },
 ]
